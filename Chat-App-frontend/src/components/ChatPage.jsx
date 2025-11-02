@@ -1,220 +1,222 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { MdAttachFile, MdSend } from 'react-icons/md';
-import { motion, AnimatePresence } from 'framer-motion';
-import useChatContext from '../context/ChatContext.jsx';
-import { useNavigate } from 'react-router';
-import { baseURL } from '../config/AxiosHelper.js';
-import { toast } from 'react-hot-toast';
-import SockJS from 'sockjs-client';
-import { Stomp } from '@stomp/stompjs';
+import React, { useEffect, useRef, useState } from "react";
+import { MdAttachFile, MdSend } from "react-icons/md";
+import useChatContext from "../context/ChatContext";
+import { useNavigate } from "react-router";
+import SockJS from "sockjs-client";
+import { Stomp } from "@stomp/stompjs";
+import toast from "react-hot-toast";
+import { baseURL } from "../config/AxiosHelper";
+import { getMessages as getMessagess } from "../services/RoomServices";
+import { timeAgo } from "../config/helper";
 
 const ChatPage = () => {
-  const { roomId, currentUser, connected } = useChatContext();
+  const {
+    roomId,
+    currentUser,
+    connected,
+    setConnected,
+    setRoomId,
+    setCurrentUser,
+  } = useChatContext();
+  // console.log(roomId);
+  // console.log(currentUser);
+  // console.log(connected);
+
   const navigate = useNavigate();
+  useEffect(() => {
+    if (!connected) {
+      navigate("/");
+    }
+  }, [connected, roomId, currentUser]);
 
   const [messages, setMessages] = useState([]);
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState("");
   const inputRef = useRef(null);
   const chatBoxRef = useRef(null);
   const [stompClient, setStompClient] = useState(null);
 
-  // Redirect if not connected
-  useEffect(() => {
-    if (!connected) {
-      navigate('/');
-    }
-  }, [connected, roomId, currentUser, navigate]);
+  //page init:
+  //messages ko load karne honge
 
-  // Load previous messages (if API available)
   useEffect(() => {
     async function loadMessages() {
       try {
-        const messages = await getMessages(roomId);
+        const messages = await getMessagess(roomId);
+        // console.log(messages);
         setMessages(messages);
-      } catch (error) {
-        console.error('Failed to load messages:', error);
-      }
+      } catch (error) {}
     }
-    // Uncomment when getMessages function is implemented
-    // loadMessages();
-  }, [roomId]);
+    if (connected) {
+      loadMessages();
+    }
+  }, []);
 
+  //scroll down
 
-  useEffect(()=>{
-    if(chatBoxRef.current){
+  useEffect(() => {
+    if (chatBoxRef.current) {
       chatBoxRef.current.scroll({
-        top:chatBoxRef.current.scrollHeight,
-        behavior:'smooth'
+        top: chatBoxRef.current.scrollHeight,
+        behavior: "smooth",
       });
     }
-  },[messages]);
+  }, [messages]);
 
-  // WebSocket connection + subscription
+  //stompClient ko init karne honge
+  //subscribe
+
   useEffect(() => {
-    if (!roomId) return;
-    let client = null;
-
     const connectWebSocket = () => {
+      ///SockJS
       const sock = new SockJS(`${baseURL}/chat`);
-      client = Stomp.over(sock);
+      const client = Stomp.over(sock);
 
       client.connect({}, () => {
         setStompClient(client);
-        toast.success('Connected to chat');
+
+        toast.success("connected");
 
         client.subscribe(`/topic/room/${roomId}`, (message) => {
+          console.log(message);
+
           const newMessage = JSON.parse(message.body);
+
           setMessages((prev) => [...prev, newMessage]);
+
+          //rest of the work after success receiving the message
         });
       });
     };
 
-    connectWebSocket();
+    if (connected) {
+      connectWebSocket();
+    }
 
-    return () => {
-      if (client && client.connected) {
-        client.disconnect(() => {
-          console.log('WebSocket disconnected');
-        });
-      }
-    };
+    //stomp client
   }, [roomId]);
 
-  // Send message
-  const sendMessage = () => {
+  //send message handle
+
+  const sendMessage = async () => {
     if (stompClient && connected && input.trim()) {
+      console.log(input);
+
       const message = {
         sender: currentUser,
         content: input,
         roomId: roomId,
       };
-      stompClient.send(`/app/sendMessage/${roomId}`, {}, JSON.stringify(message));
-      setInput('');
+
+      stompClient.send(
+        `/app/sendMessage/${roomId}`,
+        {},
+        JSON.stringify(message)
+      );
+      setInput("");
     }
+
+    //
   };
 
-  // Scroll to bottom when new message arrives
-  useEffect(() => {
-    const chatBox = document.getElementById('chatBox');
-    if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
-  }, [messages]);
+  function handleLogout() {
+    stompClient.disconnect();
+    setConnected(false);
+    setRoomId("");
+    setCurrentUser("");
+    navigate("/");
+  }
 
   return (
-    <div className="min-h-screen flex flex-col bg-gradient-to-br from-slate-900 to-gray-800 dark">
-      {/* Header */}
-      <header
-        className="sticky top-0 z-20 flex justify-between items-center px-6 h-20 bg-white/10 backdrop-blur-md border-b border-pink-600 shadow-lg"
-        style={{
-          borderRadius: '0 0 30px 30px',
-          boxShadow: '0 0 16px 4px rgba(236, 72, 153, 0.5)',
-          border: '2px solid rgba(236,72,153,0.4)',
-        }}
-      >
-        <div className="flex items-center gap-4">
-          <span className="font-bold text-lg tracking-wider text-pink-200 drop-shadow-glow">
-            Room ID: <span className="text-white">{roomId}</span>
-          </span>
+    <div className="">
+      {/* this is a header */}
+      <header className="dark:border-gray-700  fixed w-full dark:bg-gray-900 py-5 shadow flex justify-around items-center">
+        {/* room name container */}
+        <div>
+          <h1 className="text-xl font-semibold">
+            Room : <span>{roomId}</span>
+          </h1>
         </div>
-        <div className="font-semibold text-lg text-white/90 tracking-wide">
-          User: <span className="text-green-200 px-2">{currentUser}</span>
+        {/* username container */}
+
+        <div>
+          <h1 className="text-xl font-semibold">
+            User : <span>{currentUser}</span>
+          </h1>
         </div>
-        <button
-          className="px-5 py-3 rounded-full font-extrabold bg-gradient-to-r from-red-500 to-pink-500 text-white shadow hover:shadow-pink-400 transition
-          hover:from-pink-500 hover:to-red-500 hover:scale-105"
-          style={{
-            boxShadow: '0 0 10px 2px rgba(236,72,153,0.55)',
-            border: 'none',
-          }}
-        >
-          Leave Room
-        </button>
+        {/* button: leave room */}
+        <div>
+          <button
+            onClick={handleLogout}
+            className="dark:bg-red-500 dark:hover:bg-red-700 px-3 py-2 rounded-full"
+          >
+            Leave Room
+          </button>
+        </div>
       </header>
 
-      {/* Chat Area */}
       <main
         ref={chatBoxRef}
-        id="chatBox"
-        className="flex-1 w-full max-w-3xl mx-auto py-4 px-3 md:px-8 overflow-y-auto transition-all"
-        style={{ marginBottom: '100px', minHeight: '60vh' }}
+        className="py-20 px-10   w-2/3 dark:bg-slate-600 mx-auto h-screen overflow-auto "
       >
-        <AnimatePresence>
-          {messages.map((message, idx) => (
-            <motion.div
-              key={idx}
-              initial={{ opacity: 0, x: message.sender === currentUser ? 50 : -50, scale: 0.95 }}
-              animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: message.sender === currentUser ? 50 : -50, scale: 0.95 }}
-              transition={{ type: 'spring', duration: 0.4 }}
-              className={`flex mb-1 ${
-                message.sender === currentUser ? 'justify-end' : 'justify-start'
-              } w-full`}
+        {messages.map((message, index) => (
+          <div
+            key={index}
+            className={`flex ${
+              message.sender === currentUser ? "justify-end" : "justify-start"
+            } `}
+          >
+            <div
+              className={`my-2 ${
+                message.sender === currentUser ? "bg-green-800" : "bg-gray-800"
+              } p-2 max-w-xs rounded`}
             >
-              <div
-                className={`flex gap-2 items-end px-2 py-1 rounded-xl 
-                ${
-                  message.sender === currentUser
-                    ? 'bg-gradient-to-br from-green-500 to-teal-400 border-2 border-teal-300 shadow-teal-600'
-                    : 'bg-gradient-to-br from-indigo-500 to-slate-600 border border-indigo-400 shadow-indigo-800'
-                } 
-                ${
-                  message.sender === currentUser ? 'hover:scale-105' : 'hover:scale-102'
-                } transition-transform duration-150 shadow-lg max-w-xs w-fit`}
-                style={{
-                  boxShadow:
-                    message.sender === currentUser
-                      ? '0 0 16px 2px rgba(20,184,166,0.29)'
-                      : '0 0 12px 1px rgba(99,102,241,0.22)',
-                  border:
-                    message.sender === currentUser
-                      ? '2px solid rgba(95,234,192,0.6)'
-                      : '1px solid rgba(99,102,241,0.4)',
-                }}
-              >
+              <div className="flex flex-row gap-2">
                 <img
-                  src={`https://avatar.iran.liara.run/public/${idx + 28}`}
-                  alt="avatar"
-                  className="h-10 w-10 rounded-full object-cover border-2 border-white/30 shadow"
+                  className="h-10 w-10"
+                  src={"https://avatar.iran.liara.run/public/43"}
+                  alt=""
                 />
-                <div>
-                  <div className="font-bold text-white text-sm">{message.sender}</div>
-                  <div className="text-gray-100 font-normal text-base break-words">
-                    {message.content}
-                  </div>
+                <div className="flex flex-col gap-1">
+                  <p className="text-sm font-bold">{message.sender}</p>
+                  <p>{message.content}</p>
+                  <p className="text-xs text-gray-400">
+                    {timeAgo(message.timeStamp)}
+                  </p>
                 </div>
               </div>
-            </motion.div>
-          ))}
-        </AnimatePresence>
+            </div>
+          </div>
+        ))}
       </main>
-
-      {/* Input Section */}
-      <div
-        className="fixed bottom-0 left-0 w-full py-4 flex justify-center items-center z-20 px-2 md:px-0"
-        style={{ pointerEvents: 'auto' }}
-      >
-        <div className="w-full max-w-3xl mx-auto flex flex-col md:flex-row md:items-center gap-2 bg-white/20 backdrop-blur-lg shadow-xl rounded-full border-2 border-teal-400/30 px-4 py-2">
+      {/* input message container */}
+      <div className=" fixed bottom-4 w-full h-16 ">
+        <div className="h-full  pr-10 gap-4 flex items-center justify-between rounded-full w-1/2 mx-auto dark:bg-gray-900">
           <input
-            type="text"
             value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Type your message..."
-            className="flex-1 rounded-full px-3 py-3 text-lg bg-transparent text-gray-900 dark:text-white placeholder-gray-400 outline-none focus:ring-2 focus:ring-green-300 transition-all"
+            onChange={(e) => {
+              setInput(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                sendMessage();
+              }
+            }}
+            type="text"
+            placeholder="Type your message here..."
+            className=" w-full  dark:border-gray-600 b dark:bg-gray-800  px-5 py-2 rounded-full h-full focus:outline-none  "
           />
-          <button
-            type="button"
-            className="h-12 w-12 flex justify-center items-center rounded-full bg-gradient-to-br from-pink-500 to-purple-400 shadow-md
-            hover:scale-105 focus:outline-none transition-all duration-200"
-          >
-            <MdAttachFile size={26} className="text-white" />
-          </button>
-          <button
-            type="button"
-            onClick={sendMessage}
-            className="h-12 w-12 flex justify-center items-center rounded-full bg-gradient-to-r from-green-500 to-teal-400 shadow-md
-            hover:scale-110 animate-pulse hover:animate-none focus:outline-none transition-all duration-200"
-          >
-            <MdSend size={26} className="text-white" />
-          </button>
+
+          <div className="flex gap-1">
+            <button className="dark:bg-purple-600 h-10 w-10  flex   justify-center items-center rounded-full">
+              <MdAttachFile size={20} />
+            </button>
+            <button
+              onClick={sendMessage}
+              className="dark:bg-green-600 h-10 w-10  flex   justify-center items-center rounded-full"
+            >
+              <MdSend size={20} />
+            </button>
+          </div>
         </div>
       </div>
     </div>
